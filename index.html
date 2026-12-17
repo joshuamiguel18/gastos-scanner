@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gastos Scanner</title>
+<meta name="description" content="Scan grocery price tags and track your gastos. Works offline, saved on your phone.">
+<meta name="theme-color" content="#d81f3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gastos">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quick, cheerful, one-handed in a supermarket aisle
+   IDEA: a supermarket shelf price tag and the till receipt
+   PICTURE: the running total as a big yellow shelf tag with red band; items on a torn receipt with photos
+   COLOUR and TYPE: white paper, near-black ink, shelf-tag yellow, sale red; Barlow Condensed for prices, Barlow for text
+   LAYOUT: one phone-width column: tag, receipt, scan button docked at the bottom */
+:root{color-scheme:light dark;--bg:light-dark(#f2f2ef,#0f0f0e);--paper:light-dark(#ffffff,#1c1b19);--ink:light-dark(#151517,#f3f1ec);--mute:light-dark(#68655f,#a6a29a);--line:light-dark(#e4e1da,#33312d);--soft:light-dark(#efede8,#262521);--tag:#ffd23f;--tag2:#ffe27a;--tagink:#1b1600;--red:#d81f3a;--redt:light-dark(#c4142f,#ff6274)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:560px;margin:0 auto;padding:14px 16px 120px}
+.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:12px;border:0;background:none;transition:transform .12s}
+button:active{transform:scale(.97)}
+button:focus-visible,input:focus-visible,summary:focus-visible,[role=button]:focus-visible{outline:3px solid var(--redt);outline-offset:2px}
+input{font-size:16px;min-height:44px;border:1.5px solid var(--line);background:var(--paper);border-radius:12px;padding:8px 12px;width:100%}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.logo{display:flex;align-items:center;gap:10px}
+.logo svg{width:38px;height:38px;flex:none}
+.brand{font:800 28px/1 "Barlow Condensed",sans-serif;margin:0}
+.today{font-size:13px;color:var(--mute);display:block;margin-top:2px}
+.sync{min-height:36px;font-size:13px;font-weight:600;color:var(--mute);background:var(--paper);border-radius:99px;padding:5px 12px;box-shadow:0 1px 2px #0000001a}
+.sync::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#2a9d55;margin-right:6px;vertical-align:1px}
+.sync.local::before{background:#e0a100}
+.vh{display:flex;align-items:center;gap:8px;margin:2px 0 14px}
+.vh h2{font:800 30px/1.05 "Barlow Condensed",sans-serif;margin:0}
+.vh p{margin:0;color:var(--mute);font-size:15px}
+</style>
+<header class="top">
+  <div class="logo">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 8a4 4 0 0 1 4-4h17l11 11v17a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#ffd23f"/><path d="M4 8a4 4 0 0 1 4-4h17l3 3H4z" fill="#d81f3a"/><circle cx="29" cy="14" r="2.6" fill="var(--bg)"/><text x="9" y="29" font-family="Barlow Condensed" font-weight="800" font-size="15" fill="#1b1600">₱</text></svg>
+    <div><h1 class="brand">Gastos</h1><span class="today" id="today"></span></div>
+  </div>
+  <button class="sync" id="sync">On this phone</button>
+</header>
+
+<main id="now">
+<style>
+.tag{position:relative;border-radius:20px;overflow:hidden;background:linear-gradient(160deg,var(--tag2),var(--tag) 45%);color:var(--tagink);box-shadow:0 1px 0 #0000000f,0 18px 34px -20px #7a5c00}
+.band{background:var(--red);color:#fff;display:flex;align-items:center;gap:10px;padding:10px 18px}
+.band input{background:transparent;border:0;color:#fff;font-weight:700;font-size:17px;padding:4px 0;min-height:36px;border-radius:0;border-bottom:1.5px solid #ffffff55}
+.band input::placeholder{color:#ffffffaa}
+.band small{font-weight:700;font-size:12px;letter-spacing:.06em;opacity:.85;flex:none}
+.tbody{position:relative;padding:14px 20px 18px}
+.hole{position:absolute;right:20px;top:18px;width:18px;height:18px;border-radius:50%;background:var(--bg);box-shadow:inset 0 2px 4px #0005}
+.lbl{font-size:14px;font-weight:600;opacity:.75}
+.amt{display:flex;align-items:flex-start;line-height:.9;margin:2px 0 8px;font-weight:800}
+.amt .cur{font-size:clamp(28px,8vw,40px);margin:8px 4px 0 0}
+.amt .int{font-size:clamp(64px,20vw,96px);letter-spacing:-.01em}
+.amt .cts{font-size:clamp(28px,8vw,40px);margin-top:8px;text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:4px}
+.meta{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:#1b16001a;border-radius:99px;padding:3px 11px;font-size:14px;font-weight:600}
+.budget{margin-top:14px;padding-top:12px;border-top:2px dashed #1b160030;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 10px;align-items:center;font-size:15px;font-weight:600}
+.budget input{min-height:38px;padding:4px 10px;background:#ffffffa6;border:0;color:var(--tagink);width:9.5em;border-radius:10px}
+.meter{grid-column:1/-1;height:10px;border-radius:10px;background:#1b160022;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--tagink);border-radius:10px;transition:width .5s}
+.meter.over i{background:var(--red)}
+.left{grid-column:1/-1}.left.over{color:#a50e23}
+</style>
+<section class="tag" aria-label="Running total">
+  <div class="band"><small>TRIP</small><input id="tripName" aria-label="Trip name" placeholder="Grocery trip"></div>
+  <div class="tbody">
+    <span class="hole"></span>
+    <div class="lbl">Total so far</div>
+    <div class="amt num" id="amt"><span class="cur">₱</span><span class="int" id="tInt">0</span><span class="cts" id="tCts">00</span></div>
+    <div class="meta"><span class="chip" id="count">0 items</span><span class="chip" id="lines">0 lines</span></div>
+    <div class="budget">
+      <label for="budget">Budget ₱</label><input id="budget" inputmode="decimal" placeholder="optional">
+      <div class="meter" id="meter" hidden><i id="meterBar"></i></div>
+      <div class="left" id="left" hidden></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.rwrap{margin-top:20px;filter:drop-shadow(0 1px 1px #0000001a) drop-shadow(0 10px 18px #00000012)}
+.receipt{background:var(--paper);border-radius:16px 16px 0 0;padding-bottom:14px;-webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/18px 100%;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/18px 100%}
+.rhead{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 10px;font-size:14px;color:var(--mute);border-bottom:2px dashed var(--line)}
+.rhead b{color:var(--ink);font:700 17px "Barlow Condensed",sans-serif;letter-spacing:.04em}
+.item{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:2px 12px;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer;animation:pop .35s ease-out}
+.item:last-child{border-bottom:0}
+@keyframes pop{from{background:var(--tag2)}}
+.th{grid-row:1/3;width:52px;height:52px;border-radius:12px;object-fit:cover;background:var(--tag);color:var(--tagink);display:grid;place-items:center;font:800 24px "Barlow Condensed",sans-serif}
+.iname{font-weight:600;line-height:1.25;overflow-wrap:anywhere;align-self:end}
+.isub{color:var(--mute);font-size:14px;align-self:start}
+.iamt{font-size:24px;text-align:right;align-self:end}
+.mini{display:flex;align-items:center;justify-self:end;background:var(--soft);border-radius:10px}
+.mini button{min-height:34px;width:38px;font-size:20px;font-weight:700;border-radius:10px}
+.mini span{min-width:30px;text-align:center;font-size:17px}
+.empty{padding:22px 20px 26px;text-align:center;color:var(--mute)}
+.empty svg{width:min(220px,70%);height:auto;display:block;margin:4px auto 10px}
+.empty b{display:block;color:var(--ink);font-size:19px;margin-bottom:4px}
+.scanln{animation:sweep 2.4s ease-in-out infinite alternate}
+@keyframes sweep{from{transform:translateY(-34px)}to{transform:translateY(34px)}}
+.linkb{color:var(--redt);font-weight:600;text-decoration:underline;padding:4px 8px;min-height:40px}
+.actions{display:flex;gap:10px;padding:14px 16px 6px;border-top:2px dashed var(--line);flex-wrap:wrap}
+.btn2{flex:1 1 130px;background:var(--soft);font-weight:600}
+</style>
+<div class="rwrap"><section class="receipt" aria-label="Items">
+  <div class="rhead"><b>RESIBO</b><span id="pcs">Tap an item to edit</span></div>
+  <div id="list"></div>
+  <div class="actions" id="tripActions" hidden>
+    <button class="btn2" id="copyBtn">Copy list</button>
+    <button class="btn2" id="finishBtn">Finish trip</button>
+  </div>
+</section></div>
+</main>
+
+<section id="hist" hidden>
+<style>
+.chart{background:var(--ink);color:var(--bg);border-radius:20px;padding:18px 18px 14px;margin-bottom:18px}
+.chart .lbl2{font-size:14px;opacity:.75}
+.chart .big{font-size:48px;line-height:1;display:block;color:var(--tag);margin:2px 0 12px}
+.bars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;align-items:end;height:110px}
+.bar{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px}
+.bar i{display:block;width:100%;max-width:40px;border-radius:8px 8px 3px 3px;background:#ffffff2e;min-height:4px}
+.bar.cur i{background:var(--tag)}
+.bar span{font-size:13px;opacity:.75}
+.mhead{display:flex;justify-content:space-between;align-items:baseline;margin:18px 2px 8px;font-weight:700}
+.mhead .num{font-size:20px}
+.tcard{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;background:var(--paper);border-radius:16px;padding:14px 16px;margin-bottom:10px;box-shadow:0 1px 2px #0000001a;cursor:pointer;text-decoration:none;color:inherit}
+.tn{font-weight:700}.td{color:var(--mute);font-size:14px}.tt{grid-row:1/3;grid-column:2;align-self:center;font-size:28px}
+.tthumbs{grid-column:1/-1;display:flex;gap:6px;margin-top:10px}
+.tthumbs .th{width:40px;height:40px;border-radius:9px;font-size:18px}
+.tthumbs em{font-style:normal;color:var(--mute);font-size:14px;align-self:center;margin-left:4px}
+.hempty{text-align:center;color:var(--mute);padding:20px;background:var(--paper);border-radius:16px}
+</style>
+<div class="vh"><div><h2>Previous groceries</h2><p>Every finished trip is saved here.</p></div></div>
+<div class="chart"><span class="lbl2" id="monthLbl">This month</span><b class="num big" id="monthTot">₱0.00</b><div class="bars" id="bars"></div></div>
+<div id="histList"></div>
+</section>
+
+<section id="trip" hidden>
+<style>
+.back{display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--redt);padding:0 10px 0 2px;margin:-6px 0 6px;text-decoration:none;min-height:44px}
+.tview{background:var(--tag);color:var(--tagink);border-radius:20px;padding:16px 18px;margin-bottom:16px}
+.tview h2{font:800 28px/1.1 "Barlow Condensed",sans-serif;margin:0}
+.tview .num{font-size:52px;line-height:1;display:block;margin-top:6px}
+.tview span{font-weight:600;opacity:.8}
+.add{width:44px;height:44px;border-radius:12px;background:var(--soft);font-size:24px;font-weight:700;grid-row:1/3;grid-column:3;align-self:center}
+.item.past{grid-template-columns:52px minmax(0,1fr) auto 44px}
+.item.past .iamt{grid-column:3;grid-row:1/3;align-self:center}
+.item.past .add{grid-column:4}
+.tbtns{display:grid;gap:10px;margin-top:16px}
+.tbtns .primary{margin:0}
+.tbtns .ghost{margin:0}
+</style>
+<a class="back" href="#history">‹ History</a>
+<div class="tview"><h2 id="tvName"></h2><span id="tvDate"></span><b class="num" id="tvTot"></b></div>
+<div class="rwrap" style="margin-top:0"><section class="receipt" aria-label="Trip items"><div class="rhead"><b>RESIBO</b><span>Tap + to buy again</span></div><div id="tvList"></div></section></div>
+<div class="tbtns">
+  <button class="primary" id="tvAgain">Buy all again: add to today's list</button>
+  <button class="ghost" id="tvCopy">Copy this list</button>
+  <button class="danger" id="tvDel">Delete this trip</button>
+</div>
+</section>
+
+<section id="prods" hidden>
+<style>
+.search{position:relative;display:block;margin-bottom:12px}
+.search input{padding-left:42px;min-height:50px;border-radius:14px;background:var(--paper);border-color:transparent;box-shadow:0 1px 2px #0000001a}
+.search svg{position:absolute;left:14px;top:15px;width:20px;height:20px;color:var(--mute)}
+.plist{background:var(--paper);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px #0000001a}
+.prow{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:2px 12px;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+.prow:last-child{border-bottom:0}
+.prow .pp{grid-row:1/3;grid-column:3;text-align:right;align-self:center}
+.prow .pp b{font-size:24px;display:block;line-height:1.1}
+.trend{font-size:13px;font-weight:700;border-radius:99px;padding:1px 8px;white-space:nowrap}
+.trend.up{background:#d81f3a1f;color:var(--redt)}.trend.down{background:#2a9d5520;color:light-dark(#1d7a40,#6fd896)}
+</style>
+<div class="vh"><div><h2>Products</h2><p>Everything you've bought before. Tap one to add it again.</p></div></div>
+<label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="pq" type="search" placeholder="Search products" aria-label="Search products" autocomplete="off"></label>
+<div id="plist"></div>
+</section>
+</div>
+
+<style>
+.bnav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--paper);box-shadow:0 -1px 0 var(--line),0 -8px 24px #0000000d;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+.bnav .in{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));max-width:560px;margin:0 auto;align-items:end}
+.bnav a,.bnav .bman{display:flex;flex-direction:column;align-items:center;gap:2px;text-decoration:none;color:var(--mute);font-size:13px;font-weight:600;min-height:52px;justify-content:center;border-radius:12px;padding:0}
+.bnav svg{width:24px;height:24px}
+.bnav a.on{color:var(--redt)}
+.bnav a.on svg{stroke-width:2.6}
+.bscan{display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--ink);font-size:13px;font-weight:700;padding:0;min-height:52px}
+.bscan i{display:grid;place-items:center;width:64px;height:64px;margin-top:-30px;border-radius:50%;background:var(--red);color:#fff;box-shadow:0 10px 22px -8px #d81f3acc,0 0 0 5px var(--paper)}
+.bscan svg{width:30px;height:30px}
+</style>
+<nav class="bnav" aria-label="Main"><div class="in">
+  <a href="#now" data-v="now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Today</a>
+  <a href="#history" data-v="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>History</a>
+  <button class="bscan" id="scanBtn"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16"/><path d="M3 12h18"/></svg></i>Scan</button>
+  <a href="#products" data-v="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>Products</a>
+  <button class="bman" id="manBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>Type</button>
+</div></nav>
+<input type="file" accept="image/*" capture="environment" id="camPrice" hidden>
+<input type="file" accept="image/*" id="galPrice" hidden>
+<input type="file" accept="image/*" capture="environment" id="camName" hidden>
+<input type="file" accept=".json,application/json" id="impFile" hidden>
+
+<style>
+.veil{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:9;animation:fade .2s}
+@keyframes fade{from{opacity:0}}
+.sheet{background:var(--paper);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));animation:up .25s cubic-bezier(.2,.9,.3,1)}
+@keyframes up{from{transform:translateY(60px)}}
+.handle{width:40px;height:5px;border-radius:5px;background:var(--line);margin:0 auto 8px}
+.sheet h2{font:800 30px/1.05 "Barlow Condensed",sans-serif;margin:2px 0 6px}
+.sheet p{margin:0 0 14px;color:var(--mute)}
+.grab{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.x{width:44px;font-size:28px;color:var(--mute);flex:none}
+.shotw{position:relative;border-radius:16px;overflow:hidden;background:#000;margin:8px 0 14px}
+.shot{display:block;width:100%;max-height:36vh;object-fit:contain}
+.shotw.live::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--tag);box-shadow:0 0 18px 4px #ffd23fcc;top:0;animation:beam 1.6s ease-in-out infinite alternate}
+@keyframes beam{to{top:calc(100% - 3px)}}
+.busy{display:flex;align-items:center;gap:12px;padding:4px 0 14px;font-size:18px;font-weight:600}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--red);animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.primary{width:100%;background:var(--red);color:#fff;font-weight:700;font-size:18px;min-height:56px;margin-top:8px;border-radius:16px;box-shadow:inset 0 -3px 0 #0000002a}
+.ghost{width:100%;background:var(--soft);font-weight:600;margin-top:10px;border-radius:14px}
+.danger{width:100%;color:var(--redt);font-weight:600;margin-top:6px}
+.fl{display:block;font-size:14px;color:var(--mute);font-weight:600;margin:12px 0 5px}
+.qhead{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:end}
+.qhead .th{width:64px;height:64px;grid-row:auto}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}
+#fPrice{font:700 24px "Barlow Condensed",sans-serif}
+.seg{display:flex;background:var(--soft);border-radius:12px;padding:3px;height:48px}
+.seg button{min-height:42px;padding:0 12px;font-size:15px;font-weight:600;color:var(--mute);border-radius:9px}
+.seg button.on{background:var(--paper);color:var(--ink);box-shadow:0 1px 3px #0002}
+.stepper{display:grid;grid-template-columns:68px minmax(0,1fr) 68px;gap:10px}
+.stepper button{background:var(--soft);font-size:32px;font-weight:600;min-height:64px;border-radius:16px}
+.stepper input{text-align:center;font:800 36px "Barlow Condensed",sans-serif;min-height:64px;border-radius:16px}
+.sub{display:flex;justify-content:space-between;align-items:center;margin:16px 0 4px;background:var(--tag);color:var(--tagink);border-radius:14px;padding:8px 16px;font-weight:700}
+.sub b{font-size:36px}
+.note{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:15px;color:var(--ink)!important;margin-top:12px!important}
+.err{color:var(--redt);font-weight:600;font-size:15px;margin-top:6px}
+textarea{width:100%;min-height:200px;font:15px/1.5 Barlow,sans-serif;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--paper);color:var(--ink)}
+.toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 10px 10px 16px;border-radius:14px;display:flex;align-items:center;gap:12px;z-index:10;max-width:calc(100% - 32px);box-shadow:0 10px 28px #0005;font-weight:600;animation:up .25s}
+.toast button{color:var(--tag);font-weight:700;min-height:36px;padding:0 8px}
+</style>
+<div class="veil" id="veil" hidden><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>
+<div class="toast" id="toast" hidden><span id="toastMsg"></span><button id="toastBtn" hidden>Undo</button></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const peso=n=>'₱'+(Math.round((+n||0)*100)/100).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const num=v=>{const n=parseFloat(String(v??'').replace(/[^0-9.]/g,''));return isFinite(n)?n:NaN};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const okThumb=t=>typeof t==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(t)&&t.length<40000;
+const norm=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
+const fdate=(ts,o={month:'short',day:'numeric'})=>new Date(ts).toLocaleDateString('en-PH',o);
+/* ---------- storage: IndexedDB on this phone (localStorage fallback) ---------- */
+let S={trips:[],items:[]},meta={lastBackup:0};
+const idb=(()=>{let p=null;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('gastos',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+  const tx=(mode,fn)=>open().then(d=>new Promise((res,rej)=>{const t=d.transaction('kv',mode),s=t.objectStore('kv'),q=fn(s);t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)}));
+  return{get:k=>tx('readonly',s=>s.get(k)),set:(k,v)=>tx('readwrite',s=>s.put(v,k))}})();
+let saveT=0,persistAsked=false;
+function saveNow(){const data={trips:S.trips,items:S.items};
+  idb.set('state',data).catch(()=>{try{localStorage.setItem('gastos-v1',JSON.stringify(data))}catch(e){setSync('Storage full!',true)}});
+  idb.set('meta',meta).catch(()=>{});
+  if(!persistAsked&&navigator.storage&&navigator.storage.persist){persistAsked=true;navigator.storage.persist().catch(()=>{})}}
+const saveSoon=()=>{clearTimeout(saveT);saveT=setTimeout(saveNow,150)};
+addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveNow()}});
+const put=()=>saveSoon(),del=()=>saveSoon();
+function setSync(t,warn){const el=$('#sync');el.textContent=t;el.classList.toggle('local',!!warn)}
+function backupBadge(){const has=S.items.length>0,old=Date.now()-(meta.lastBackup||0)>14*864e5;setSync(has&&old?'Back up':'On this phone',has&&old)}
+async function loadState(){
+  let d=null;try{d=await idb.get('state');const m=await idb.get('meta');if(m)meta=m}catch(e){}
+  if(!d){try{d=JSON.parse(localStorage.getItem('gastos-v1')||'null')}catch(e){}if(d)saveSoon()}
+  if(d&&Array.isArray(d.trips)&&Array.isArray(d.items))S={trips:d.trips,items:d.items};
+}
+const curTrip=()=>S.trips.filter(t=>!t.done).sort((a,b)=>b.created-a.created)[0]||null;
+const dname=()=>'Grocery '+fdate(Date.now());
+function ensureTrip(){let t=curTrip();if(!t){t={id:uid(),name:dname(),created:Date.now(),budget:0,done:false};S.trips.push(t);put('trips',t)}return t}
+const itemsOf=id=>S.items.filter(i=>i.trip===id).sort((a,b)=>b.ts-a.ts);
+const line=i=>i.price*i.qty;
+const sum=a=>a.reduce((s,i)=>s+line(i),0);
+const kg=q=>+(+q).toFixed(3);
+const qtyTxt=i=>i.perKg?`${kg(i.qty)} kg × ${peso(i.price)}/kg`:`${i.qty} × ${peso(i.price)}`;
+const tdate=t=>t.finished||t.created;
+const thumbHtml=(i,cls='th')=>okThumb(i.thumb)?`<img class="${cls}" src="${i.thumb}" alt="">`:`<span class="${cls}" aria-hidden="true">${esc((i.name||'?').trim().charAt(0).toUpperCase()||'?')}</span>`;
+
+
+$('#today').textContent=fdate(Date.now(),{weekday:'long',month:'long',day:'numeric'});
+const EMPTY=`<svg viewBox="0 0 220 150" aria-hidden="true"><rect x="10" y="8" width="200" height="134" rx="18" fill="var(--soft)"/><path d="M30 34V24a6 6 0 0 1 6-6h10M174 18h10a6 6 0 0 1 6 6v10M190 116v10a6 6 0 0 1-6 6h-10M46 132H36a6 6 0 0 1-6-6v-10" stroke="var(--mute)" stroke-width="4" fill="none" stroke-linecap="round"/><g transform="rotate(-4 110 75)"><rect x="58" y="44" width="104" height="64" rx="8" fill="#ffd23f"/><rect x="58" y="44" width="104" height="14" rx="8" fill="#d81f3a"/><rect x="58" y="52" width="104" height="6" fill="#d81f3a"/><circle cx="150" cy="68" r="4" fill="var(--soft)"/><text x="68" y="98" font-family="Barlow Condensed" font-weight="800" font-size="30" fill="#1b1600">₱49.75</text></g><g class="scanln"><rect x="34" y="74" width="152" height="3" rx="1.5" fill="#d81f3a"/></g></svg>`;
+
+/* ---------- routing ---------- */
+function route(){const h=location.hash.slice(1);if(h==='history'||h==='products')return{v:h};if(h.startsWith('trip-')){const t=S.trips.find(x=>x.id===h.slice(5));if(t)return{v:'trip',t}}return{v:'now'}}
+let lastView='';
+function render(){
+  const r=route(),v=r.v;
+  $('#now').hidden=v!=='now';$('#hist').hidden=v!=='history';$('#trip').hidden=v!=='trip';$('#prods').hidden=v!=='products';
+  for(const a of document.querySelectorAll('.bnav a'))a.classList.toggle('on',a.dataset.v===(v==='trip'?'history':v));
+  if(v!==lastView){scrollTo(0,0);lastView=v}
+  if(v==='now')renderNow();else if(v==='history')renderHist();else if(v==='trip')renderTrip(r.t);else renderProds();
+}
+function renderNow(){
+  const t=curTrip(),its=t?itemsOf(t.id):[],tot=sum(its);
+  const [ip,cp]=(Math.round(tot*100)/100).toFixed(2).split('.');
+  $('#tInt').textContent=(+ip).toLocaleString('en-PH');$('#tCts').textContent=cp;
+  $('#amt').setAttribute('aria-label',peso(tot));
+  const pcs=its.reduce((s,i)=>s+(i.perKg?1:i.qty),0);
+  $('#count').textContent=`${pcs} item${pcs===1?'':'s'}`;$('#lines').textContent=`${its.length} line${its.length===1?'':'s'}`;
+  $('#pcs').textContent=its.length?'Tap an item to edit':'';
+  if(document.activeElement!==$('#tripName'))$('#tripName').value=t?t.name:dname();
+  if(document.activeElement!==$('#budget'))$('#budget').value=t&&t.budget?t.budget:'';
+  const b=t&&t.budget>0?t.budget:0;
+  $('#meter').hidden=$('#left').hidden=!b;
+  if(b){const over=tot>b;$('#meterBar').style.width=Math.min(100,tot/b*100)+'%';$('#meter').classList.toggle('over',over);
+    $('#left').classList.toggle('over',over);$('#left').textContent=over?`${peso(tot-b)} over budget`:`${peso(b-tot)} left of ${peso(b)}`}
+  $('#list').innerHTML=its.length?its.map(i=>`<div class="item" role="button" tabindex="0" data-id="${esc(i.id)}">${thumbHtml(i)}<span class="iname">${esc(i.name)}</span><span class="iamt num">${esc(peso(line(i)))}</span><span class="isub">${esc(i.perKg?peso(i.price)+'/kg':peso(i.price)+' each')}</span><span class="mini"><button data-q="-" aria-label="Less">−</button><span class="num">${esc(i.perKg?kg(i.qty)+'kg':i.qty)}</span><button data-q="+" aria-label="More">+</button></span></div>`).join('')
+   :`<div class="empty">${EMPTY}<b>Start scanning</b>Tap the red Scan button and snap the shelf price tag. I'll read the price and the product, then ask how many you're getting.<br><button class="linkb" id="galBtn">or pick a photo from your gallery</button></div>`;
+  $('#tripActions').hidden=!its.length;
+}
+function renderHist(){
+  const now=new Date(),mk=d=>d.getFullYear()*12+d.getMonth(),cur=mk(now);
+  const tot={};for(const t of S.trips){const k=mk(new Date(tdate(t)));tot[k]=(tot[k]||0)+sum(itemsOf(t.id))}
+  const months=[...Array(6)].map((_,i)=>cur-5+i),max=Math.max(1,...months.map(k=>tot[k]||0));
+  $('#monthLbl').textContent='Spent in '+now.toLocaleDateString('en-PH',{month:'long'})+', including today';
+  $('#monthTot').textContent=peso(tot[cur]||0);
+  $('#bars').innerHTML=months.map(k=>{const d=new Date(Math.floor(k/12),k%12,1);return `<div class="bar${k===cur?' cur':''}" title="${esc(peso(tot[k]||0))}"><i style="height:${((tot[k]||0)/max*100).toFixed(1)}%"></i><span>${esc(d.toLocaleDateString('en-PH',{month:'short'}))}</span></div>`}).join('');
+  const done=S.trips.filter(t=>t.done).sort((a,b)=>tdate(b)-tdate(a));
+  if(!done.length){$('#histList').innerHTML=`<p class="hempty">No finished trips yet. When you're at the checkout, tap “Finish trip” on Today and the list is saved here.</p>`;return}
+  let html='',lastM='';
+  for(const t of done){const d=new Date(tdate(t)),m=d.toLocaleDateString('en-PH',{month:'long',year:'numeric'});
+    if(m!==lastM){const mt=done.filter(x=>mk(new Date(tdate(x)))===mk(d)).reduce((s,x)=>s+sum(itemsOf(x.id)),0);html+=`<div class="mhead"><span>${esc(m)}</span><span class="num">${esc(peso(mt))}</span></div>`;lastM=m}
+    const its=itemsOf(t.id);
+    html+=`<a class="tcard" href="#trip-${esc(t.id)}"><span class="tn">${esc(t.name)}</span><span class="td">${esc(fdate(tdate(t),{weekday:'short',month:'short',day:'numeric'}))} · ${its.length} line${its.length===1?'':'s'}</span><span class="tt num">${esc(peso(sum(its)))}</span><span class="tthumbs">${its.slice(0,5).map(i=>thumbHtml(i)).join('')}${its.length>5?`<em>+${its.length-5}</em>`:''}</span></a>`}
+  $('#histList').innerHTML=html;
+}
+let tvId='',confirmDel=false;
+function renderTrip(t){
+  if(tvId!==t.id){tvId=t.id;confirmDel=false}
+  const its=itemsOf(t.id);
+  $('#tvName').textContent=t.name;$('#tvDate').textContent=fdate(tdate(t),{weekday:'long',month:'long',day:'numeric',year:'numeric'})+` · ${its.length} lines`;
+  $('#tvTot').textContent=peso(sum(its));
+  $('#tvList').innerHTML=its.map(i=>`<div class="item past" data-id="${esc(i.id)}">${thumbHtml(i)}<span class="iname">${esc(i.name)}</span><span class="iamt num">${esc(peso(line(i)))}</span><span class="isub">${esc(qtyTxt(i))}</span><button class="add" data-add aria-label="Add ${esc(i.name)} to today">+</button></div>`).join('')||'<p class="empty">This trip has no items.</p>';
+  $('#tvDel').textContent=confirmDel?'Tap again to delete for good':'Delete this trip';
+}
+function products(){const m=new Map();
+  for(const i of [...S.items].sort((a,b)=>a.ts-b.ts)){const k=norm(i.name);if(!k||k==='unnamed item')continue;
+    let p=m.get(k);if(!p){p={name:i.name,prices:[],thumb:'',perKg:false,last:i};m.set(k,p)}
+    p.name=i.name;p.prices.push(i.price);p.perKg=!!i.perKg;p.last=i;if(okThumb(i.thumb))p.thumb=i.thumb}
+  return [...m.values()].sort((a,b)=>b.last.ts-a.last.ts)}
+let plist=[];
+function renderProds(){
+  plist=products();const q=norm($('#pq').value),shown=q?plist.filter(p=>norm(p.name).includes(q)):plist;
+  if(!plist.length){$('#plist').innerHTML=`<p class="hempty">Products you scan will be listed here with the last price you paid, so you can spot price changes.</p>`;return}
+  if(!shown.length){$('#plist').innerHTML=`<p class="hempty">No product matches “${esc($('#pq').value)}”.</p>`;return}
+  $('#plist').innerHTML=`<div class="plist">${shown.map(p=>{const n=p.prices.length,last=p.prices[n-1],prev=n>1?p.prices[n-2]:null,d=prev==null?0:Math.round((last-prev)*100)/100;
+    return `<div class="prow" role="button" tabindex="0" data-p="${esc(plist.indexOf(p))}">${thumbHtml(p)}<span class="iname">${esc(p.name)}</span><span class="pp"><b class="num">${esc(peso(last))}${p.perKg?'<small>/kg</small>':''}</b>${d?`<span class="trend ${d>0?'up':'down'}">${d>0?'▲':'▼'} ${esc(peso(Math.abs(d)))}</span>`:''}</span><span class="isub">Bought ${n}× · last ${esc(fdate(p.last.ts))}</span></div>`}).join('')}</div>`;
+}
+
+/* ---------- toast ---------- */
+let toastT=0,undoFn=null;
+function toast(msg,undo){$('#toastMsg').textContent=msg;undoFn=undo||null;$('#toastBtn').hidden=!undo;$('#toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').hidden=true,5000)}
+$('#toastBtn').addEventListener('click',()=>{if(undoFn)undoFn();undoFn=null;$('#toast').hidden=true});
+
+/* ---------- free on-phone text reader (Tesseract.js, bundled in /vendor) ---------- */
+let ocrP=null,progCb=null;
+const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load'));document.head.appendChild(s)});
+function getOCR(){
+  if(!ocrP)ocrP=(async()=>{
+    if(!window.Tesseract)await loadScript('vendor/tesseract.min.js');
+    const abs=p=>new URL(p,location.href).href;
+    const w=await Tesseract.createWorker('eng',1,{workerPath:abs('vendor/worker.min.js'),corePath:abs('vendor/core/'),langPath:abs('vendor/lang'),gzip:true,workerBlobURL:false,logger:m=>progCb&&progCb(m)});
+    await w.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'});
+    return w})().catch(e=>{ocrP=null;throw e});
+  return ocrP}
+function prep(img,maxW,otsu){const w=img.naturalWidth,h=img.naturalHeight,k=Math.min(1,maxW/Math.max(w,h));const c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
+  const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),p=d.data,n=p.length/4,g=new Uint8Array(n),hist=new Uint32Array(256);let lo=255,hi=0;
+  for(let i=0,j=0;i<p.length;i+=4,j++){const v=p[i+1];g[j]=v;hist[v]++;if(v<lo)lo=v;if(v>hi)hi=v}
+  let t=-1;if(otsu){let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sB=0,wB=0,max=0;for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=i*hist[i];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)**2;if(v>max){max=v;t=i}}}
+  const r=hi-lo>20?255/(hi-lo):1;for(let i=0,j=0;i<p.length;i+=4,j++){const v=t>=0?(g[j]>t?255:0):Math.max(0,Math.min(255,(g[j]-lo)*r));p[i]=p[i+1]=p[i+2]=v}
+  x.putImageData(d,0,0);return c}
+function linesOf(data,H){const out=[],sc=1000/(H||1000);
+  const push=l=>{const words=(l.words||[]).filter(w=>w.text&&w.text.trim()).map(w=>({text:w.text,confidence:w.confidence,bbox:{x0:w.bbox.x0*sc,x1:w.bbox.x1*sc,y0:w.bbox.y0*sc,y1:w.bbox.y1*sc}}));
+    if(words.length)out.push({text:words.map(w=>w.text).join(' '),conf:l.confidence||0,h:Math.max(...words.map(w=>w.bbox.y1-w.bbox.y0)),y:(l.bbox?l.bbox.y0:0)*sc,words})};
+  if(data.lines&&data.lines.length)data.lines.forEach(push);else for(const b of data.blocks||[])for(const pa of b.paragraphs||[])for(const l of pa.lines||[])push(l);
+  return out}
+// Two passes: a black-and-white one (good for coloured tags and red prices) and a high-contrast grey one (good for uneven light).
+async function readImage(img){const w=await getOCR(),out=[];
+  for(const [mx,ot] of [[720,true],[1000,false]]){const c=prep(img,mx,ot);const {data}=await w.recognize(c);out.push(linesOf(data,c.height))}
+  return out}
+const UNIT=/^(g|gm|grams?|kg|kgs|ml|l|ltr|liters?|pcs?|pc|pack|s|x|%|mg|oz|cm|mm|in)\b/i;
+function parsePrice1(lines){
+  let best=null;
+  lines.forEach(L=>{const lt=L.text.toLowerCase(),unitLine=/(per|\/)\s*100|per\s*(g|ml)\b|unit\s*price/.test(lt),kgLine=/(\/|per)\s*(kg|kilo)|\bkilo\b|\/\s*k/.test(lt);
+    L.words.forEach((w,i)=>{
+      let t=w.text.trim().replace(/[)\]:;'"`(¢{]+$/,''),pre='',perKg=false;const pw=i>0?L.words[i-1].text.trim():'';
+      const mPre=t.match(/^[^\d]{1,4}/);if(mPre){pre=mPre[0];t=t.slice(pre.length)}
+      if(/\/\s*(kg|k|kilo)?$/i.test(t)){perKg=/k/i.test(t)||/^k/i.test(L.words[i+1]?L.words[i+1].text:'');t=t.replace(/\/\s*(kg|k|kilo)?$/i,'')}
+      const m=t.match(/^(\d{1,3}(?:,\d{3})+|\d{1,5})(?:[.,·](\d{1,2}))?[.,-]?$/);if(!m)return;
+      const nx=L.words[i+1],nt=nx?nx.text.trim():'';
+      if(UNIT.test(nt)&&!/^\/?(kg)$/i.test(nt))return;
+      if(/^\/\s*k|^(kg|kilo)/i.test(nt))perKg=true;
+      let v=+m[1].replace(/,/g,''),dec=m[2]!=null,h=w.bbox.y1-w.bbox.y0;
+      if(dec)v+=+(m[2].length===1?m[2]+'0':m[2])/100;
+      else if(nx&&/^\d{2}$/.test(nt)&&(nx.bbox.y1-nx.bbox.y0)<h*.8&&nx.bbox.x0-w.bbox.x1<h*.6){v+=+nt/100;dec=true}
+      if(!(v>0)||v>100000||m[1].replace(/,/g,'').length>5)return;
+      if(!dec&&v<5&&!pre)return;
+      const cur=/p|₱|php|#|f|\$/i.test(pre)||/^(p|₱|php|f)\.?$/i.test(pw);
+      const score=h*(dec?1.35:1)*(cur?1.5:1)*(unitLine?.35:1)*((w.confidence||50)/100+.4);
+      if(!best||score>best.score)best={v:Math.round(v*100)/100,perKg:perKg||kgLine,score}})});
+  return best}
+const parsePrice=passes=>passes.map(parsePrice1).filter(Boolean).sort((a,b)=>b.score-a.score)[0]||null;
+const STORE=/super\s*market|hyper\s*market|puregold|savemore|robinsons|waltermart|landmark|s&r|7-?eleven|ministop|alfamart|uncle\s*john|shopwise|metro\s*market|gaisano|merrymart|\bdali\b/i;
+const BAD=/\b(price|srp|php|peso|save|less|regular|reg\.?|promo|sale|off|per|barcode|sku|valid|until|date|code|only|now|was|net\s*wt|unit|each)\b/i;
+const tidy=s=>{s=s.replace(/[^A-Za-z0-9ÑñÉé&'\-./ %]/g,' ').replace(/\s+/g,' ').trim().replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9%]+$/g,'');
+  s=s.split(' ').map(w=>/^\d+(g|ml|kg|l|mg)$/i.test(w)?w.toLowerCase():/[A-ZÑ]{3,}/.test(w)&&w===w.toUpperCase()?w.charAt(0)+w.slice(1).toLowerCase():w).join(' ').replace(/\b(\d{2,4})6$/,'$1g');return s};
+function parseName1(lines,byHeight){
+  const ok=lines.filter(L=>{const t=L.text,letters=(t.match(/[A-Za-zÑñ]/g)||[]).length;return letters>=3&&letters/t.replace(/\s/g,'').length>=.55&&L.conf>=45&&!BAD.test(t)&&!STORE.test(t)});
+  if(!ok.length)return{name:'',conf:'low'};
+  const sc=L=>(L.text.match(/[A-Za-z]/g)||[]).length**(byHeight?.5:1)*L.h**(byHeight?1.5:.7)*(L.conf/100);
+  const top=ok.slice().sort((a,b)=>sc(b)-sc(a))[0];
+  let parts=[top];const near=ok.filter(L=>L!==top&&Math.abs(L.y-top.y)<top.h*(byHeight?3.2:2.6)&&L.h>top.h*(byHeight?.45:.55)).sort((a,b)=>a.y-b.y).slice(0,byHeight?2:1);
+  parts=parts.concat(near).sort((a,b)=>a.y-b.y);
+  const name=tidy(parts.map(p=>p.text).join(' ')),words=name.split(' ').filter(w=>w.length>=3).length,avg=parts.reduce((s,p)=>s+p.conf,0)/parts.length;
+  return{name,conf:avg>=78&&words>=2?'high':avg>=62&&words>=1?'medium':'low'}}
+const RANK={high:3,medium:2,low:1},hasUnit=n=>/\b\d+(g|ml|kg|l|mg)\b/i.test(n)?1:0;
+const parseName=(passes,bh)=>passes.map(p=>parseName1(p,bh)).sort((a,b)=>RANK[b.conf]-RANK[a.conf]||hasUnit(b.name)-hasUnit(a.name)||b.name.length-a.name.length)[0]||{name:'',conf:'low'};
+function matchKnown(name){const tk=s=>new Set(norm(s).split(/[^a-z0-9ñ]+/).filter(w=>w.length>=2));const a=tk(name);if(!a.size)return null;
+  let best=null;for(const p of products()){const b=tk(p.name);let inter=0;for(const w of a)if(b.has(w))inter++;const j=inter/(a.size+b.size-inter);if(!best||j>best.j)best={j,p}}
+  return best&&best.j>=.45?best.p:null}
+/* ---------- sheet ---------- */
+let step='',draft=null,ctrl=null,busyMsg='',note='';
+function openSheet(s){step=s;$('#veil').hidden=false;renderSheet()}
+function closeSheet(){ctrl=null;$('#veil').hidden=true;step='';draft=null;note=''}
+const head=t=>`<div class="handle"></div><div class="grab"><h2>${t}</h2><button class="x" data-a="close" aria-label="Close">×</button></div>`;
+const shot=live=>draft.img?`<div class="shotw${live?' live':''}"><img class="shot" src="${esc(draft.img)}" alt="Your photo"></div>`:'';
+function subtotal(){const p=num(draft.price),q=num(draft.qty);return isFinite(p)&&isFinite(q)?p*q:0}
+function lastBuy(){if(!draft||draft.edit)return '';const k=norm(draft.name);if(!k)return '';
+  const prev=S.items.filter(i=>norm(i.name)===k).sort((a,b)=>b.ts-a.ts)[0];if(!prev)return '';
+  return `Last time: ${peso(prev.price)}${prev.perKg?'/kg':''} on ${fdate(prev.ts)}`}
+function updLast(){const el=$('#fLast');if(el){const t=lastBuy();el.textContent=t;el.hidden=!t}}
+function renderSheet(){
+  const d=draft,el=$('#sheet');
+  if(step==='reading'){el.innerHTML=head('Reading…')+shot(true)+`<div class="busy"><span class="spin"></span><span id="busyTxt">${esc(busyMsg)}</span></div><button class="ghost" data-a="skip">Skip, I'll type it</button>`}
+  else if(step==='name'){el.innerHTML=head('Which product is this?')+shot(false)+`<p>${isFinite(num(d.price))?`Price read as <b class="num" style="font-size:22px;color:var(--ink)">${esc(peso(num(d.price)))}${d.perKg?'/kg':''}</b>, but I`:'I'} couldn't make out the product name. Take a close photo of the name on the pack or label.</p>${d.guess?`<button class="ghost" data-a="useGuess" style="margin:0 0 10px">Use “${esc(d.guess)}”</button>`:''}<button class="primary" data-a="nameCam">Take a photo of the name</button><button class="ghost" data-a="nameType">Type the name instead</button>`}
+  else if(step==='qty'){
+    el.innerHTML=head(d.edit?'Edit item':'How many?')+
+    `<div class="qhead">${thumbHtml({thumb:d.thumb,name:d.name||'?'})}<div><label class="fl" for="fName">Product</label><input id="fName" value="${esc(d.name)}" placeholder="e.g. Lucky Me Pancit Canton" autocomplete="off"></div></div>
+    <p class="note" id="fLast" hidden></p>
+    <div class="row2"><div><label class="fl" for="fPrice">Price ₱${d.perKg?' per kg':''}</label><input id="fPrice" inputmode="decimal" value="${esc(d.price)}" placeholder="0.00"></div><div class="seg" role="group" aria-label="Sold by"><button data-u="pc" class="${d.perKg?'':'on'}">per piece</button><button data-u="kg" class="${d.perKg?'on':''}">per kg</button></div></div>
+    <label class="fl" for="fQty">${d.perKg?'Weight in kilos':'Quantity'}</label>
+    <div class="stepper"><button data-a="minus" aria-label="Less">−</button><input id="fQty" inputmode="decimal" value="${esc(d.qty)}"><button data-a="plus" aria-label="More">+</button></div>
+    <div class="sub"><span>Subtotal</span><b class="num" id="fSub">${esc(peso(subtotal()))}</b></div>
+    ${note?`<p class="note">${esc(note)}</p>`:''}<div class="err" id="fErr"></div>
+    <button class="primary" data-a="save">${d.edit?'Save changes':'Add to today\'s list'}</button>
+    ${d.edit?`<button class="danger" data-a="remove">Remove item</button>`:d.img?`<button class="ghost" data-a="retake">Retake price photo</button>`:''}`;
+    updLast();
+  }
+  else if(step==='finish'){const t=curTrip(),its=t?itemsOf(t.id):[];el.innerHTML=head('Finish this trip?')+`<p>“${esc(t?t.name:'')}” is saved to History with a total of <b class="num" style="font-size:22px;color:var(--ink)">${esc(peso(sum(its)))}</b>, and you start a fresh list.</p><button class="primary" data-a="finish">Finish and save trip</button><button class="ghost" data-a="close">Not yet</button>`}
+  else if(step==='backup'){const lb=meta.lastBackup?`Last backup: ${fdate(meta.lastBackup,{month:'long',day:'numeric',year:'numeric'})}.`:'No backup yet.';
+    el.innerHTML=head('Your data')+`<p>Your ${S.trips.length} trip${S.trips.length===1?'':'s'} and ${S.items.length} item${S.items.length===1?'':'s'} are saved on this phone only. There is no account and no internet needed. ${esc(lb)}</p>
+    <button class="primary" data-a="export">Download backup file</button>
+    ${canShareFiles()?'<button class="ghost" data-a="share">Send backup to Drive, Messenger or email</button>':''}
+    <button class="ghost" data-a="import">Restore from a backup file</button>
+    ${instEvt&&!standalone?'<button class="ghost" data-a="install">Install Gastos as an app</button>':''}
+    <p class="note">${standalone?'Gastos is installed as an app. Back up now and then, so a lost or reset phone does not lose your history.':isIOS?'Tip: in Safari tap Share, then Add to Home Screen. iPhones can clear saved data of websites you have not opened for a while, but not of Home Screen apps.':'Tip: install Gastos from your browser menu (Add to Home screen / Install app) so it opens like an app and your data is kept safe.'}</p>`}
+  else if(step==='copy'){el.innerHTML=head('Your list')+`<p>Copying was blocked here, so select the text below and copy it.</p><textarea readonly id="copyTxt"></textarea>`;$('#copyTxt').value=copyText}
+}
+$('#veil').addEventListener('click',e=>{if(e.target.id==='veil')closeSheet()});
+$('#sheet').addEventListener('input',e=>{if(!draft)return;const id=e.target.id;
+  if(id==='fName'){draft.name=e.target.value;updLast()}if(id==='fPrice')draft.price=e.target.value;if(id==='fQty')draft.qty=e.target.value;
+  const s=$('#fSub');if(s)s.textContent=peso(subtotal())});
+$('#sheet').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.u){draft.perKg=b.dataset.u==='kg';renderSheet();return}
+  const a=b.dataset.a;
+  if(a==='close')closeSheet();
+  else if(a==='skip'){ctrl=null;note='';openSheet('qty')}
+  else if(a==='nameCam')$('#camName').click();
+  else if(a==='useGuess'){draft.name=draft.guess;openSheet('qty')}
+  else if(a==='export')exportBackup();
+  else if(a==='share')shareBackup();
+  else if(a==='import')$('#impFile').click();
+  else if(a==='install'){if(instEvt){instEvt.prompt();instEvt=null;closeSheet()}}
+  else if(a==='nameType'){openSheet('qty');$('#fName').focus()}
+  else if(a==='retake')$('#camPrice').click();
+  else if(a==='minus'||a==='plus'){const st=draft.perKg?.25:1,q=num(draft.qty);let v=(isFinite(q)?q:0)+(a==='plus'?st:-st);v=Math.max(draft.perKg?.05:1,Math.round(v*1000)/1000);draft.qty=String(v);$('#fQty').value=draft.qty;$('#fSub').textContent=peso(subtotal())}
+  else if(a==='save')saveDraft();
+  else if(a==='remove'){const it=S.items.find(i=>i.id===draft.edit);closeSheet();if(it)removeItem(it)}
+  else if(a==='finish'){const t=curTrip();if(t){t.done=true;t.finished=Date.now();put('trips',t)}closeSheet();location.hash='#trip-'+(t?t.id:'');render();toast('Trip saved to History')}
+});
+function saveDraft(){
+  const p=num(draft.price),q=num(draft.qty),err=$('#fErr');
+  if(!(p>0)){err.textContent='Enter the price.';$('#fPrice').focus();return}
+  if(!(q>0)){err.textContent='Enter how many.';$('#fQty').focus();return}
+  const name=(draft.name||'').trim()||'Unnamed item';
+  if(draft.edit){const it=S.items.find(i=>i.id===draft.edit);if(it){Object.assign(it,{name,price:p,qty:q,perKg:!!draft.perKg});put('items',it)}closeSheet();render();return}
+  const t=ensureTrip(),it={id:uid(),trip:t.id,name,price:p,qty:q,perKg:!!draft.perKg,ts:Date.now()};
+  if(okThumb(draft.thumb))it.thumb=draft.thumb;
+  S.items.push(it);put('items',it);closeSheet();render();toast(`Added ${peso(line(it))} to today`);
+}
+function removeItem(it){S.items=S.items.filter(i=>i!==it);del('items',it.id);render();toast(`Removed ${it.name}`,()=>{S.items.push(it);put('items',it);render()})}
+
+/* ---------- photo flow ---------- */
+const blank=()=>({img:'',thumb:'',name:'',price:'',qty:'1',perKg:false});
+const loadImg=file=>new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();img.onload=()=>res({img,u});img.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('img'))};img.src=u});
+function thumbOf(img){const w=img.naturalWidth,h=img.naturalHeight,m=Math.min(w,h),t=document.createElement('canvas');t.width=t.height=112;t.getContext('2d').drawImage(img,(w-m)/2,(h-m)/2,m,m,0,0,112,112);return t.toDataURL('image/jpeg',.7)}
+function setBusy(t){busyMsg=t;const el=$('#busyTxt');if(el)el.textContent=t}
+const mkProg=label=>m=>{const pc=Math.round((m.progress||0)*100);
+  if(/recogniz/.test(m.status))setBusy(`${label} ${pc}%`);
+  else if(/load|initializ/.test(m.status))setBusy(`Getting the reader ready (first time only)… ${pc}%`)};
+const readFail=()=>navigator.onLine===false?'The reader needs internet once to set up. Type this one for now.':'Could not read the photo. Type the details instead.';
+async function onPricePhoto(file){
+  if(!file)return;let im;
+  try{im=await loadImg(file)}catch(e){draft=blank();note='That photo could not be opened. Type the details instead.';openSheet('qty');return}
+  draft={...blank(),img:im.u,thumb:thumbOf(im.img)};note='';
+  busyMsg='Reading the price tag…';openSheet('reading');const my=ctrl={};progCb=mkProg('Reading the price tag…');
+  try{
+    const lines=await readImage(im.img);if(ctrl!==my)return;ctrl=null;
+    const pr=parsePrice(lines);if(pr){draft.price=pr.v.toFixed(2);draft.perKg=pr.perKg}
+    const nm=parseName(lines,false),known=nm.name?matchKnown(nm.name):null;
+    if(known){draft.name=known.name;if(!pr){draft.price=(+known.prices[known.prices.length-1]).toFixed(2);draft.perKg=known.perKg;note='Price was not readable, so I filled in what you paid last time. Check it.'}openSheet('qty');return}
+    if(!pr)note='I could not read the price. Type it, or retake the photo closer and straight on.';
+    if(nm.name&&nm.conf!=='low'){draft.name=nm.name;if(nm.conf==='medium')note=note||'Check the product name.';openSheet('qty')}
+    else{draft.guess=nm.name;openSheet('name')}
+  }catch(e){if(ctrl!==my)return;ctrl=null;note=readFail();openSheet('qty')}
+}
+async function onNamePhoto(file){
+  if(!file||!draft)return;let im;
+  try{im=await loadImg(file)}catch(e){openSheet('qty');return}
+  draft.img=im.u;draft.thumb=thumbOf(im.img);busyMsg='Reading the product name…';openSheet('reading');const my=ctrl={};progCb=mkProg('Reading the product name…');
+  try{const lines=await readImage(im.img);if(ctrl!==my)return;ctrl=null;
+    const nm=parseName(lines,true),known=nm.name?matchKnown(nm.name):null;
+    if(known){draft.name=known.name;if(!num(draft.price)){draft.price=String(known.prices[known.prices.length-1]);draft.perKg=known.perKg}}
+    else if(nm.name){draft.name=nm.name;if(nm.conf==='low')note='Check the name, the photo was hard to read.'}
+    else note='Still could not read the name. Please type it.'}
+  catch(e){if(ctrl!==my)return;ctrl=null;note=readFail()}
+  openSheet('qty');
+}
+
+/* ---------- backup ---------- */
+const pad=n=>String(n).padStart(2,'0');
+const localDate=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const backupBlob=()=>new Blob([JSON.stringify({app:'gastos',version:1,exported:Date.now(),trips:S.trips,items:S.items})],{type:'application/json'});
+const bname=()=>`gastos-backup-${localDate()}.json`;
+function markBackup(msg){meta.lastBackup=Date.now();saveSoon();backupBadge();toast(msg)}
+function exportBackup(){const a=document.createElement('a');a.href=URL.createObjectURL(backupBlob());a.download=bname();document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);markBackup('Backup file downloaded')}
+async function shareBackup(){const f=new File([backupBlob()],bname(),{type:'application/json'});
+  try{await navigator.share({files:[f],title:'Gastos backup'});markBackup('Backup shared')}catch(e){if(e&&e.name!=='AbortError')exportBackup()}}
+const canShareFiles=()=>{try{return !!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'x.json',{type:'application/json'})]}))}catch(e){return false}};
+function cleanTrip(t){return t&&typeof t.id==='string'?{id:t.id.slice(0,40),name:String(t.name||'Grocery').slice(0,120),created:+t.created||Date.now(),finished:t.finished?+t.finished:undefined,budget:+t.budget||0,done:!!t.done}:null}
+function cleanItem(i){return i&&typeof i.id==='string'&&typeof i.trip==='string'&&+i.price>0&&+i.qty>0?Object.assign({id:i.id.slice(0,40),trip:i.trip.slice(0,40),name:String(i.name||'Item').slice(0,160),price:+i.price,qty:+i.qty,perKg:!!i.perKg,ts:+i.ts||Date.now()},okThumb(i.thumb)?{thumb:i.thumb}:{}):null}
+async function importBackup(file){
+  try{const j=JSON.parse(await file.text());if(!j||!Array.isArray(j.trips)||!Array.isArray(j.items))throw 0;
+    const ti=new Set(S.trips.map(t=>t.id)),ii=new Set(S.items.map(i=>i.id));let nt=0,ni=0;
+    for(const t of j.trips.map(cleanTrip))if(t&&!ti.has(t.id)){S.trips.push(t);ti.add(t.id);nt++}
+    for(const i of j.items.map(cleanItem))if(i&&!ii.has(i.id)&&ti.has(i.trip)){S.items.push(i);ii.add(i.id);ni++}
+    saveSoon();closeSheet();render();toast(nt||ni?`Restored ${nt} trips and ${ni} items`:'Nothing new in that backup')}
+  catch(e){toast('That file is not a Gastos backup')}}
+let instEvt=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e});
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent),standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+for(const [id,fn] of [['camPrice',onPricePhoto],['galPrice',onPricePhoto],['camName',onNamePhoto]]){const inp=$('#'+id);inp.addEventListener('change',()=>{const f=inp.files&&inp.files[0];inp.value='';fn(f)})}
+
+/* ---------- page events ---------- */
+$('#scanBtn').addEventListener('click',()=>$('#camPrice').click());
+$('#manBtn').addEventListener('click',()=>{draft=blank();note='';openSheet('qty');$('#fName').focus()});
+function editItem(it){draft={edit:it.id,img:'',thumb:okThumb(it.thumb)?it.thumb:'',name:it.name,price:String(it.price),qty:String(it.qty),perKg:!!it.perKg};note='';openSheet('qty')}
+function addAgain(src){draft={...blank(),thumb:okThumb(src.thumb)?src.thumb:'',name:src.name,price:String(src.price),perKg:!!src.perKg,qty:src.perKg?'1':'1'};note='Price from last time. Change it if the shelf price is different.';openSheet('qty')}
+$('#list').addEventListener('click',e=>{if(e.target.closest('#galBtn')){$('#galPrice').click();return}
+  const row=e.target.closest('.item');if(!row)return;const it=S.items.find(i=>i.id===row.dataset.id);if(!it)return;
+  const q=e.target.closest('[data-q]');
+  if(q){const st=it.perKg?.25:1,min=it.perKg?.05:1,v=Math.round((it.qty+(q.dataset.q==='+'?st:-st))*1000)/1000;
+    if(v<min){removeItem(it);return}it.qty=v;put('items',it);render();return}
+  editItem(it)});
+$('#list').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('item')){e.preventDefault();const it=S.items.find(i=>i.id===e.target.dataset.id);if(it)editItem(it)}});
+$('#tripName').addEventListener('change',e=>{const t=ensureTrip();t.name=e.target.value.trim()||dname();put('trips',t);render()});
+$('#budget').addEventListener('change',e=>{const t=ensureTrip(),v=num(e.target.value);t.budget=v>0?v:0;put('trips',t);render()});
+let copyText='';
+const listText=t=>{const its=t?itemsOf(t.id).reverse():[];return `${t?t.name:''}\n`+its.map(i=>`${i.perKg?kg(i.qty)+'kg':i.qty+'×'} ${i.name} — ${peso(line(i))}`).join('\n')+`\nTOTAL: ${peso(sum(its))}`};
+async function copy(t){copyText=listText(t);try{await navigator.clipboard.writeText(copyText);toast('List copied')}catch(e){openSheet('copy')}}
+$('#copyBtn').addEventListener('click',()=>copy(curTrip()));
+$('#finishBtn').addEventListener('click',()=>openSheet('finish'));
+/* trip view */
+$('#tvList').addEventListener('click',e=>{if(!e.target.closest('[data-add]'))return;const it=S.items.find(i=>i.id===e.target.closest('.item').dataset.id);if(it)addAgain(it)});
+$('#tvAgain').addEventListener('click',()=>{const r=route();if(r.v!=='trip')return;const src=itemsOf(r.t.id);if(!src.length)return;const t=ensureTrip();let n=Date.now();
+  for(const i of src.slice().reverse()){const c={id:uid(),trip:t.id,name:i.name,price:i.price,qty:i.qty,perKg:!!i.perKg,ts:n++};if(okThumb(i.thumb))c.thumb=i.thumb;S.items.push(c);put('items',c)}
+  location.hash='#now';toast(`Added ${src.length} items to today's list`)});
+$('#tvCopy').addEventListener('click',()=>{const r=route();if(r.v==='trip')copy(r.t)});
+$('#tvDel').addEventListener('click',()=>{const r=route();if(r.v!=='trip')return;if(!confirmDel){confirmDel=true;renderTrip(r.t);return}
+  const id=r.t.id;for(const i of S.items.filter(i=>i.trip===id))del('items',i.id);S.items=S.items.filter(i=>i.trip!==id);S.trips=S.trips.filter(t=>t.id!==id);del('trips',id);location.hash='#history';toast('Trip deleted')});
+/* products view */
+$('#pq').addEventListener('input',renderProds);
+const pick=e=>{const r=e.target.closest('.prow');if(!r)return;const p=plist[+r.dataset.p];if(p)addAgain({...p.last,name:p.name,thumb:p.thumb,price:p.prices[p.prices.length-1]})};
+$('#plist').addEventListener('click',pick);
+$('#plist').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(e)}});
+addEventListener('hashchange',render);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&step)closeSheet()});
+render();
+
+/* ---------- start ---------- */
+$('#sync').addEventListener('click',()=>{draft=null;openSheet('backup')});
+$('#impFile').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)importBackup(f)});
+(async()=>{await loadState();backupBadge();render()})();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
